@@ -24,17 +24,14 @@ bool starts_with(const char* str, const char* prefix) {
 }
 
 uint32_t parse_int(const char *str, bool *is_hex) {
-    uint32_t data;
-    bool hex_repr;
-    if (starts_with(str, "0x")) {
-        hex_repr = true;
-        data = strtol(str, NULL, 16);
-    } else {
-        hex_repr = false;
-        data = strtol(str, NULL, 10);
+    if (!str) return 0;
+
+    char *end;
+    unsigned long val = strtoul(str, &end, 0); // base 0 auto-detects 0x
+
+    if (is_hex) {
+        *is_hex = (str[0] == '0' && (str[1] == 'x' || str[1] == 'X'));
     }
-    if (is_hex != NULL) {
-        *is_hex = hex_repr;
-    }
-    return data;
+
+    return (uint32_t) val;
 }

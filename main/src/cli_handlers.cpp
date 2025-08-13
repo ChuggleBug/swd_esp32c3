@@ -1,5 +1,6 @@
 
-#include <Arduino.h>
+#include <stdio.h>
+#include <string.h>
 #include <libswd/libswd.h>
 
 
@@ -12,30 +13,30 @@ static inline bool strequal(const char *lhs, const char *rhs) { return strcasecm
 // Memory read and write
 int handle_mem_input(int argc, char **argv) {
     if (argc < 2) {
-        Serial.println("No commands provided to mem");
+        printf("No commands provided to mem");
         return 0;
     }
     // Reading from memory
     if (argc == 3 && strequal(argv[1], "read")) {
         uint32_t addr = strtoll(argv[2], nullptr, 16);
-        Serial.printf("Memory read @ 0x%08x\n\r", addr);
+        printf("Memory read @ 0x%08lx\n\r", addr);
         host.memoryRead(addr).andThen(
-            [](uint32_t data) { Serial.printf("Data read: 0x%08x\n\r", data); },
-            []() { Serial.println("No data read"); });
+            [](uint32_t data) { printf("Data read: 0x%08lx\n\r", data); },
+            []() { printf("No data read"); });
     }
     // Writing to memory
     else if (argc == 4 && strequal(argv[1], "write")) {
         uint32_t addr = strtoll(argv[2], nullptr, 16);
         uint32_t data = strtoll(argv[3], nullptr, 16);
-        Serial.printf("Memory write 0x%08x to 0x%08x\n\r", data, addr);
+        printf("Memory write 0x%08lx to 0x%08lx\n\r", data, addr);
         if (host.memoryWrite(addr, data)) {
-            Serial.println("Data writen successfully");
+            printf("Data writen successfully");
         } else {
-            Serial.println("Data wat not written");
+            printf("Data wat not written");
         }
     } else {
         // Handle case where no command was given at all
-        Serial.printf("Invalid mem command: %s\n\r", argv[1]);
+        printf("Invalid mem command: %s\n\r", argv[1]);
     }
 
     return 0;
@@ -46,7 +47,7 @@ int handle_port_input(int argc, char **argv) {
     using namespace swd::dap;
 
     if (argc < 2) {
-        Serial.println("No commands provided to port");
+        printf("No commands provided to port");
         return 0;
     }
 
@@ -126,17 +127,17 @@ int handle_port_input(int argc, char **argv) {
 
     if (strequal(cmd, "read") && argc == 3) {
         if (type == RegType::DP) {
-            Serial.printf("Reading DP Register %s\n\r", name);
+            printf("Reading DP Register %s\n\r", name);
             dap.readPort(reg.dp).andThen(
-                [](uint32_t data) { Serial.printf("Data read: 0x%08x\n\r", data); },
-                []() { Serial.println("No data read"); });
+                [](uint32_t data) { printf("Data read: 0x%08lx\n\r", data); },
+                []() { printf("No data read"); });
         } else if (type == RegType::AP) {
-            Serial.printf("Reading AP Register %s\n\r", name);
+            printf("Reading AP Register %s\n\r", name);
             dap.readPort(reg.ap).andThen(
-                [](uint32_t data) { Serial.printf("Data read: 0x%08x\n\r", data); },
-                []() { Serial.println("No data read"); });
+                [](uint32_t data) { printf("Data read: 0x%08lx\n\r", data); },
+                []() { printf("No data read"); });
         } else {
-            Serial.println("Unknown register");
+            printf("Unknown register");
         }
     }
 
@@ -145,17 +146,17 @@ int handle_port_input(int argc, char **argv) {
 
         if (type == RegType::DP) {
             dap.writePort(reg.dp, data);
-            Serial.printf("Wrote 0x%08x to DP register %s\n\r", data, name);
+            printf("Wrote 0x%08lx to DP register %s\n\r", data, name);
         } else if (type == RegType::AP) {
             dap.writePort(reg.ap, data);
-            Serial.printf("Wrote 0x%08x to AP register %s\n\r", data, name);
+            printf("Wrote 0x%08lx to AP register %s\n\r", data, name);
         } else {
-            Serial.println("Unknown register");
+            printf("Unknown register");
         }
     }
 
     else {
-        Serial.printf("Invalid port command: %s\n\r", cmd);
+        printf("Invalid port command: %s\n\r", cmd);
     }
 
     return 0;
@@ -165,12 +166,12 @@ int handle_port_input(int argc, char **argv) {
 int handle_reg_input(int argc, char **argv) {
     using namespace swd::target;
     if (argc < 2) {
-        Serial.println("No commands provided to reg");
+        printf("No commands provided to reg");
         return 0;
     }
 
     if (!host.isTargetHalted()) {
-        Serial.println("Target it not halted");
+        printf("Target it not halted");
     }
 
     if (argc == 3 && strequal(argv[1], "read")) {
@@ -219,14 +220,14 @@ int handle_reg_input(int argc, char **argv) {
             reg = REG::CONTROL_FAULTMASK_BASEPRI_PRIMASK;
         }
         else {
-            Serial.println("Unknown Register");
+            printf("Unknown Register");
             return 0;
         }
 
-        Serial.printf("Reading Register %s\n\r", reg_name);
+        printf("Reading Register %s\n\r", reg_name);
         host.registerRead(reg).andThen(
-            [](uint32_t data) { Serial.printf("Data read: 0x%08x\n\r", data); },
-            []() { Serial.println("No data read"); });
+            [](uint32_t data) { printf("Data read: 0x%08lx\n\r", data); },
+            []() { printf("No data read"); });
     } else if (argc == 4 && strequal(argv[1], "write")) {
         REG reg;
         const char *reg_name = argv[2];
@@ -274,18 +275,18 @@ int handle_reg_input(int argc, char **argv) {
             reg = REG::CONTROL_FAULTMASK_BASEPRI_PRIMASK;
         }
         else {
-            Serial.println("Unknown Register");
+            printf("Unknown Register");
             return 0;
         }
 
-        Serial.printf("Writing 0x%08x to Register %s\n\r", data, reg_name);
+        printf("Writing 0x%08lx to Register %s\n\r", data, reg_name);
         if (host.registerWrite(reg, data)) {
-            Serial.println("Data writen successfully");
+            printf("Data writen successfully");
         } else {
-            Serial.println("Data wat not written");
+            printf("Data wat not written");
         }
     } else {
-        Serial.printf("Invalid prog command: %s\n\r", argv[1]);
+        printf("Invalid prog command: %s\n\r", argv[1]);
     }
     return 0;
 }
@@ -293,7 +294,7 @@ int handle_reg_input(int argc, char **argv) {
 // Program State management (start, stop, step)
 int handle_prog_input(int argc, char **argv) {
     if (argc < 2) {
-        Serial.println("No commands provided to prog");
+        printf("No commands provided to prog");
         return 0;
     }
     bool cmd_status = false;
@@ -308,22 +309,22 @@ int handle_prog_input(int argc, char **argv) {
     } else if (strequal(argv[1], "continue")) {
         cmd_status = host.continueTarget();
     } else if (strequal(argv[1], "status")) {
-        Serial.printf("==== Status Report ====\n\r");
-        Serial.printf("     isStopped(): %s\n\r", host.isStopped() ? "true" : "false");
-        Serial.printf("isTargetHalted(): %s\n\r", host.isTargetHalted() ? "true" : "false");
-        Serial.printf("  isDAPStopped(): %s\n\r", host.isDAPStopped() ? "true" : "false");
+        printf("==== Status Report ====\n\r");
+        printf("     isStopped(): %s\n\r", host.isStopped() ? "true" : "false");
+        printf("isTargetHalted(): %s\n\r", host.isTargetHalted() ? "true" : "false");
+        printf("  isDAPStopped(): %s\n\r", host.isDAPStopped() ? "true" : "false");
         return 0;
     } else {
-        Serial.printf("Invalid prog command: %s\n\r", argv[1]);
+        printf("Invalid prog command: %s\n\r", argv[1]);
     }
     if (cmd_status) {
-        Serial.println("Program command successful");
+        printf("Program command successful");
         if (strequal(argv[1], "step")) { 
             host.registerRead(swd::target::REG::DebugReturnAddress).andThen(
-                [](uint32_t data) { Serial.printf("Current Instruction address: 0x%08x\n\r", data); });
+                [](uint32_t data) { printf("Current Instruction address: 0x%08lx\n\r", data); });
         }
     } else {
-        Serial.println("Program command failed");
+        printf("Program command failed");
     }
 
     return 0;

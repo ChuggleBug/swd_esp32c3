@@ -94,27 +94,35 @@ int mem_write_handler(int argc, const char **argv) {
     int w_data_size = w_data_end - w_data_start;
 
     bool w_success = false;
+    uint32_t data_word[w_data_size];
+    uint8_t data_byte[w_data_size];
     if (write_word) {
-        uint32_t data[w_data_size];
         for (int i = 0; i < w_data_size; i++) {
-            data[i] = parse_int(argv[w_data_start + i], NULL);
+            data_word[i] = parse_int(argv[w_data_start + i], NULL);
         }
-        if (host.memoryWriteBlock(base_addr, data, w_data_size)) {
+        if (host.memoryWriteBlock(base_addr, data_word, w_data_size)) {
             w_success = true;
         }
     } else {
-        uint8_t data[w_data_size];
         for (int i = 0; i < w_data_size; i++) {
-            data[i] = parse_int(argv[w_data_start + i], NULL);
+            data_byte[i] = parse_int(argv[w_data_start + i], NULL);
         }
-        if (host.memoryWriteBlock(base_addr, data, w_data_size)) {
+        if (host.memoryWriteBlock(base_addr, data_byte, w_data_size)) {
             w_success = true;
         }
     }
     if (w_success) {
-        write_fmt("Wrote data ");
-        if (cnt > 1) {
-            write_fmt("block ");
+        write_fmt("Wrote [");
+        if (write_word) {
+            for (int i = 0; i < w_data_size; i++) {
+                write_fmt("0x%08x, ", data_word[i]);
+            }
+            write_fmt("\b\b] ");
+        } else {
+            for (int i = 0; i < w_data_size; i++) {
+                write_fmt("0x%02x, ", data_byte[i]);
+            }
+            write_fmt("\b\b] ");
         }
         write_fmt("to 0x%08x\n\r", base_addr);
         return 0;
