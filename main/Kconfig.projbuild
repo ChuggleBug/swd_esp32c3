@@ -1,0 +1,11 @@
+menu "WIFI Configurations"
+
+    config WIFI_SSID
+        string "WIFI SSID"
+        default "myssid"
+
+    config WIFI_PASSWORD
+        string  "WIFI Password"
+        default "password"
+        
+endmenu

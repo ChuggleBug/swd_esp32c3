@@ -4,10 +4,17 @@ sdkconfig
 sdkconfig.old
 .vscode
 .devcontainer
+.cache
 
 
-# MacOS...
+# MacOS
 .DS_Store
 
-# Non managed-components libaries
+# External components
+lib
 main/lib
+managed_components
+dependencies.lock
+
+# CLI IO implementation file
+main/app/src/cli_impl.c

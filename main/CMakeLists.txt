@@ -1,14 +1,14 @@
 
-set(PROJECT_LIB_ROOT "lib")
+set(REQUIRE bt nvs_flash esp_driver_uart esp_driver_gpio)
 
-file(GLOB SOURCE "src/*c" 
-                 "src/*.cpp" 
-                 "${PROJECT_LIB_ROOT}/cli/src/*.cpp" 
-                 "${PROJECT_LIB_ROOT}/cli/src/*.c" 
-                 "${PROJECT_LIB_ROOT}/libswd/src/*.cpp"
-                 "${PROJECT_LIB_ROOT}/libswd/src/*.c")
+file(GLOB SOURCE "app/src/*c" 
+                 "lib/cli/*.c" 
+                 "lib/libswd/*.c")
 
-set(INCLUDE "./inc" "${PROJECT_LIB_ROOT}/cli/include" "${PROJECT_LIB_ROOT}/libswd/include")
+set(INCLUDE "app/inc"
+            "../lib/cli/include" 
+            "../lib/libswd/inc")
 
 idf_component_register(SRCS ${SOURCE}
-                    INCLUDE_DIRS ${INCLUDE})
+                    INCLUDE_DIRS ${INCLUDE}
+                    PRIV_REQUIRES ${REQUIRE})
