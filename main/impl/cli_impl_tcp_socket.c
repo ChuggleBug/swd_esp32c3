@@ -17,112 +17,152 @@
 #include "sys/poll.h"
 #include "arch/cc.h"
 
+#include "cli_config.h"
 #include "cli_io.h"
 #include "main.h"
 
 static const char* TAG = "cli_impl";
 const char *SHELL_PROMPT = "swd tcp $ "; 
 
+/* WIFI Network Defines */
 #define CLI_WIFI_SSID       CONFIG_WIFI_SSID
 #define CLI_WIFI_PASSWORD   CONFIG_WIFI_PASSWORD
-
-
 #define WIFI_RETRY_COUNT    5
-
 #define WIFI_AUTHMODE WIFI_AUTH_WPA2_PSK
-
 #define WIFI_CONNECTED_BIT BIT0
 #define WIFI_FAIL_BIT BIT1
 
+/* Socket communication Defines */
 #define PORT_NUMBER 2001
-
 #define READ_BUFSZ 1024
-
 char rd_buf[READ_BUFSZ];
 
+/* WIFI Network Private Variables */
 static int wifi_retry_count = 0;
 static int server_fd = -1;
 static int client_fd = -1;
-
 static esp_netif_t *netif = NULL;
 static esp_event_handler_instance_t ip_event_handler;
 static esp_event_handler_instance_t wifi_event_handler;
-
 static EventGroupHandle_t s_wifi_event_group = NULL;
+
+/* 
+ * CLI IO Implementations 
+ * Relies on a *PACKET* based communication
+ */
+#ifdef CLI_TEXT_INPUT_STREAM
+#error "This tcp socket cli io implementation relies on the packet input config to to be set"
+#endif // CLI_TEXT_INPUT_STREAM
+void cli_printf(const char* fmt, ...);
+const char* cli_read_str(void);
+bool cli_read_ready(void);
 
 /* LED utilities */
 extern void app_led_init();
 extern void app_led_set();
 extern void app_led_reset();
 
-/* Wait on accept for clients */
+/* Network Management */
+void cli_impl_init_task(void *args);
 static void network_listener_task(void *args);
+static void ip_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
+static void wifi_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
 
-static void ip_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
-{
-    ESP_LOGI(TAG, "Handling IP event, event code 0x%" PRIx32, event_id);
-    switch (event_id)
-    {
-    case (IP_EVENT_STA_GOT_IP):
-        ip_event_got_ip_t *event_ip = (ip_event_got_ip_t *)event_data;
-        ESP_LOGI(TAG, "Got IP: " IPSTR, IP2STR(&event_ip->ip_info.ip));
-        wifi_retry_count = 0;
-        xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
-        break;
-    case (IP_EVENT_STA_LOST_IP):
-        ESP_LOGI(TAG, "Lost IP");
-        break;
-    case (IP_EVENT_GOT_IP6):
-        ip_event_got_ip6_t *event_ip6 = (ip_event_got_ip6_t *)event_data;
-        ESP_LOGI(TAG, "Got IPv6: " IPV6STR, IPV62STR(event_ip6->ip6_info.ip));
-        wifi_retry_count = 0;
-        xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
-        break;
-    default:
-        ESP_LOGI(TAG, "IP event not handled");
-        break;
-    }
+
+
+void cli_printf(const char* fmt, ...) {
+    va_list arg;
+    va_start(arg, fmt);
+    vdprintf(client_fd, fmt, arg);
+    va_end(arg);
 }
 
-static void wifi_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
-{
-    ESP_LOGI(TAG, "Handling Wi-Fi event, event code 0x%" PRIx32, event_id);
+#ifdef CLI_TEXT_INPUT_PACKET
+const char* cli_read_str(void) {
+    return rd_buf;
+}
+#endif // CLI_TEXT_INPUT_PACKET
 
-    switch (event_id)
-    {
-    case (WIFI_EVENT_WIFI_READY):
-        ESP_LOGI(TAG, "Wi-Fi ready");
-        break;
-    case (WIFI_EVENT_SCAN_DONE):
-        ESP_LOGI(TAG, "Wi-Fi scan done");
-        break;
-    case (WIFI_EVENT_STA_START):
-        ESP_LOGI(TAG, "Wi-Fi started, connecting to AP...");
-        esp_wifi_connect();
-        break;
-    case (WIFI_EVENT_STA_STOP):
-        ESP_LOGI(TAG, "Wi-Fi stopped");
-        break;
-    case (WIFI_EVENT_STA_CONNECTED):
-        ESP_LOGI(TAG, "Wi-Fi connected");
-        break;
-    case (WIFI_EVENT_STA_DISCONNECTED):
-        ESP_LOGI(TAG, "Wi-Fi disconnected");
-        if (wifi_retry_count < WIFI_RETRY_COUNT) {
-            ESP_LOGI(TAG, "Retrying to connect to Wi-Fi network...");
-            esp_wifi_connect();
-            wifi_retry_count++;
-        } else {
-            ESP_LOGI(TAG, "Failed to connect to Wi-Fi network");
-            xEventGroupSetBits(s_wifi_event_group, WIFI_FAIL_BIT);
+bool cli_read_ready(void) {
+    struct pollfd pfd;
+    ssize_t rd_cnt;
+
+    while (1) {
+        memset(&pfd, 0, sizeof(pfd));
+        pfd.fd = client_fd;
+        pfd.events = POLLIN;
+
+        if (poll(&pfd, 1, -1) == -1) {
+            ESP_LOGE(TAG, "Error polling client fd: %s", strerror(errno));
+            return false;
         }
-        break;
-    case (WIFI_EVENT_STA_AUTHMODE_CHANGE):
-        ESP_LOGI(TAG, "Wi-Fi authmode changed");
-        break;
-    default:
-        ESP_LOGI(TAG, "Wi-Fi event not handled");
-        break;
+
+        // Handle disconnect/error
+        if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            ESP_LOGW(TAG, "Client disconnected. Waiting for new connection...");
+            close(client_fd);
+            client_fd = -1;
+
+            app_led_set();
+            ulTaskNotifyTake(pdPASS, portMAX_DELAY); // wait for accept task
+            cli_printf("%s", SHELL_PROMPT);
+            ESP_LOGI(TAG, "New client connected, resuming poll...");
+            continue;
+        }
+
+        // Data ready
+        if (pfd.revents & POLLIN) {
+            rd_cnt = read(client_fd, rd_buf, READ_BUFSZ - 1);
+            if (rd_cnt <= 0) {
+                ESP_LOGW(TAG, "Read failed or connection closed");
+                close(client_fd);
+                client_fd = -1;
+
+                app_led_set();
+                ulTaskNotifyTake(pdPASS, portMAX_DELAY);
+                continue;
+            }
+
+            rd_buf[rd_cnt] = '\0';
+
+            // Mostly for pretty printing
+            uint32_t bufsz = 0;
+            for (size_t i = 0; i < rd_cnt; i++) {
+                bufsz += isspace((int)rd_buf[i]) ? 2 : 1;
+            }
+            
+            char *pretty_buf = (char *)malloc((bufsz + 1) * sizeof(char));
+            pretty_buf[0] = '\0';
+            char esc_buf[3]; // Escape characters
+            esc_buf[0] = '\\';
+            esc_buf[2] = '\0';
+            char cpy_buf[2]; // Regular characters
+            cpy_buf[1] = '\0';
+            for (size_t i = 0; i < rd_cnt; i++) {
+                switch (rd_buf[i]) {
+                case '\n':
+                    esc_buf[1] = 'n';
+                    strncat(pretty_buf, esc_buf, bufsz + 1);
+                    break;
+                case '\r':
+                    esc_buf[1] = 'r';
+                    strncat(pretty_buf, esc_buf, bufsz + 1);
+                    break;
+                case '\t':
+                    esc_buf[1] = 't';
+                    strncat(pretty_buf, esc_buf, bufsz + 1);
+                    break;
+                default:
+                    cpy_buf[0] = rd_buf[i];
+                    strncat(pretty_buf, cpy_buf, bufsz + 1);
+                    break;
+                }
+            }
+            
+            ESP_LOGI(TAG, "Data read from client (%d bytes): |%s|", (int)rd_cnt, pretty_buf);
+            free(pretty_buf);
+            return true;
+        }
     }
 }
 
@@ -243,96 +283,68 @@ static void network_listener_task(void *args) {
     }
 }
 
-void cli_printf(const char* fmt, ...) {
-    va_list arg;
-    va_start(arg, fmt);
-    vdprintf(client_fd, fmt, arg);
-    va_end(arg);
+static void ip_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
+    ESP_LOGI(TAG, "Handling IP event, event code 0x%" PRIx32, event_id);
+    switch (event_id)
+    {
+    case (IP_EVENT_STA_GOT_IP):
+        ip_event_got_ip_t *event_ip = (ip_event_got_ip_t *)event_data;
+        ESP_LOGI(TAG, "Got IP: " IPSTR, IP2STR(&event_ip->ip_info.ip));
+        wifi_retry_count = 0;
+        xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
+        break;
+    case (IP_EVENT_STA_LOST_IP):
+        ESP_LOGI(TAG, "Lost IP");
+        break;
+    case (IP_EVENT_GOT_IP6):
+        ip_event_got_ip6_t *event_ip6 = (ip_event_got_ip6_t *)event_data;
+        ESP_LOGI(TAG, "Got IPv6: " IPV6STR, IPV62STR(event_ip6->ip6_info.ip));
+        wifi_retry_count = 0;
+        xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
+        break;
+    default:
+        ESP_LOGI(TAG, "IP event not handled");
+        break;
+    }
 }
 
-const char* cli_read_str(void) {
-    return rd_buf;
-}
+static void wifi_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
+    ESP_LOGI(TAG, "Handling Wi-Fi event, event code 0x%" PRIx32, event_id);
 
-bool cli_read_ready(void) {
-    struct pollfd pfd;
-    ssize_t rd_cnt;
-
-    while (1) {
-        memset(&pfd, 0, sizeof(pfd));
-        pfd.fd = client_fd;
-        pfd.events = POLLIN;
-
-        if (poll(&pfd, 1, -1) == -1) {
-            ESP_LOGE(TAG, "Error polling client fd: %s", strerror(errno));
-            return false;
+    switch (event_id)
+    {
+    case (WIFI_EVENT_WIFI_READY):
+        ESP_LOGI(TAG, "Wi-Fi ready");
+        break;
+    case (WIFI_EVENT_SCAN_DONE):
+        ESP_LOGI(TAG, "Wi-Fi scan done");
+        break;
+    case (WIFI_EVENT_STA_START):
+        ESP_LOGI(TAG, "Wi-Fi started, connecting to AP...");
+        esp_wifi_connect();
+        break;
+    case (WIFI_EVENT_STA_STOP):
+        ESP_LOGI(TAG, "Wi-Fi stopped");
+        break;
+    case (WIFI_EVENT_STA_CONNECTED):
+        ESP_LOGI(TAG, "Wi-Fi connected");
+        break;
+    case (WIFI_EVENT_STA_DISCONNECTED):
+        ESP_LOGI(TAG, "Wi-Fi disconnected");
+        if (wifi_retry_count < WIFI_RETRY_COUNT) {
+            ESP_LOGI(TAG, "Retrying to connect to Wi-Fi network...");
+            esp_wifi_connect();
+            wifi_retry_count++;
+        } else {
+            ESP_LOGI(TAG, "Failed to connect to Wi-Fi network");
+            xEventGroupSetBits(s_wifi_event_group, WIFI_FAIL_BIT);
         }
-
-        // Handle disconnect/error
-        if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
-            ESP_LOGW(TAG, "Client disconnected. Waiting for new connection...");
-            close(client_fd);
-            client_fd = -1;
-
-            app_led_set();
-            ulTaskNotifyTake(pdPASS, portMAX_DELAY); // wait for accept task
-            cli_printf("%s", SHELL_PROMPT);
-            ESP_LOGI(TAG, "New client connected, resuming poll...");
-            continue;
-        }
-
-        // Data ready
-        if (pfd.revents & POLLIN) {
-            rd_cnt = read(client_fd, rd_buf, READ_BUFSZ - 1);
-            if (rd_cnt <= 0) {
-                ESP_LOGW(TAG, "Read failed or connection closed");
-                close(client_fd);
-                client_fd = -1;
-
-                app_led_set();
-                ulTaskNotifyTake(pdPASS, portMAX_DELAY);
-                continue;
-            }
-
-            rd_buf[rd_cnt] = '\0';
-
-            // Mostly for pretty printing
-            uint32_t bufsz = 0;
-            for (size_t i = 0; i < rd_cnt; i++) {
-                bufsz += isspace((int)rd_buf[i]) ? 2 : 1;
-            }
-            
-            char *pretty_buf = (char *)malloc((bufsz + 1) * sizeof(char));
-            pretty_buf[0] = '\0';
-            char esc_buf[3]; // Escape characters
-            esc_buf[0] = '\\';
-            esc_buf[2] = '\0';
-            char cpy_buf[2]; // Regular characters
-            cpy_buf[1] = '\0';
-            for (size_t i = 0; i < rd_cnt; i++) {
-                switch (rd_buf[i]) {
-                case '\n':
-                    esc_buf[1] = 'n';
-                    strncat(pretty_buf, esc_buf, bufsz + 1);
-                    break;
-                case '\r':
-                    esc_buf[1] = 'r';
-                    strncat(pretty_buf, esc_buf, bufsz + 1);
-                    break;
-                case '\t':
-                    esc_buf[1] = 't';
-                    strncat(pretty_buf, esc_buf, bufsz + 1);
-                    break;
-                default:
-                    cpy_buf[0] = rd_buf[i];
-                    strncat(pretty_buf, cpy_buf, bufsz + 1);
-                    break;
-                }
-            }
-            
-            ESP_LOGI(TAG, "Data read from client (%d bytes): |%s|", (int)rd_cnt, pretty_buf);
-            free(pretty_buf);
-            return true;
-        }
+        break;
+    case (WIFI_EVENT_STA_AUTHMODE_CHANGE):
+        ESP_LOGI(TAG, "Wi-Fi authmode changed");
+        break;
+    default:
+        ESP_LOGI(TAG, "Wi-Fi event not handled");
+        break;
     }
 }
