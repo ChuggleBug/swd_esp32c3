@@ -7,7 +7,6 @@
 #include "esp_err.h"
 #include "sdkconfig.h"
 
-#include "driver/swd_driver.h"
 #include "swd_dap.h"
 #include "swd_host.h"
 
@@ -15,15 +14,14 @@
 
 #include "main.h"
 
-
 static const char* TAG = "app-main";
 
 TaskHandle_t cli_main_task;
 
-swd_driver_t swd_driver;
+/* Driver declared in driver implementation file*/
+
 swd_dap_t swd_dap;
 swd_host_t swd_host;
-
 
 static void subroutine(void);
 
@@ -43,6 +41,14 @@ void app_main() {
     
     // Wait for value to init to be set
     ulTaskNotifyTake(pdPASS, portMAX_DELAY);
+
+    ESP_LOGI(TAG, "Setting up SWD");
+
+    swd_dap_init(&swd_dap);
+    swd_dap_set_driver(&swd_dap, &swd_driver);
+    swd_host_init(&swd_host);
+    swd_host_set_dap(&swd_host, &swd_dap);
+    swd_host_start(&swd_host);
     
     while (1) {
         ESP_LOGI(TAG, "Enter CLI Loop");
