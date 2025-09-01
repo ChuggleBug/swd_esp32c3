@@ -17,8 +17,8 @@
 #include "sys/poll.h"
 #include "arch/cc.h"
 
+#include "cli_io.h"
 #include "main.h"
-
 
 static const char* TAG = "cli_impl";
 const char *SHELL_PROMPT = "swd tcp $ "; 
@@ -50,9 +50,13 @@ static esp_event_handler_instance_t wifi_event_handler;
 
 static EventGroupHandle_t s_wifi_event_group = NULL;
 
-/* Open a network */
-static void network_listener_task(void *args);
+/* LED utilities */
+extern void app_led_init();
+extern void app_led_set();
+extern void app_led_reset();
 
+/* Wait on accept for clients */
+static void network_listener_task(void *args);
 
 static void ip_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
@@ -127,9 +131,7 @@ void cli_impl_init_task(void *args) {
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-
-    /* Notification to indicate that client FD is open */
-
+    app_led_init();
 
     /* Setup network interface */
     s_wifi_event_group = xEventGroupCreate();
@@ -228,12 +230,15 @@ static void network_listener_task(void *args) {
     }
 
     ESP_LOGI(TAG, "Waiting for accept...");
+    app_led_set();
     while (1) {
         client_fd = accept(server_fd, (struct sockaddr*)&address, &addrlen);
         if (client_fd < 0) {
             ESP_LOGE(TAG, "Could not accept client");
+            continue;
         }
-        ESP_LOGI(TAG, "Client accepted: fd = %d", client_fd);
+        app_led_reset();
+        ESP_LOGI(TAG, "Client accepted");
         xTaskNotifyGive(cli_main_task);
     }
 }
@@ -269,6 +274,7 @@ bool cli_read_ready(void) {
             close(client_fd);
             client_fd = -1;
 
+            app_led_set();
             ulTaskNotifyTake(pdPASS, portMAX_DELAY); // wait for accept task
             cli_printf("%s", SHELL_PROMPT);
             ESP_LOGI(TAG, "New client connected, resuming poll...");
@@ -282,6 +288,8 @@ bool cli_read_ready(void) {
                 ESP_LOGW(TAG, "Read failed or connection closed");
                 close(client_fd);
                 client_fd = -1;
+
+                app_led_set();
                 ulTaskNotifyTake(pdPASS, portMAX_DELAY);
                 continue;
             }
@@ -328,4 +336,3 @@ bool cli_read_ready(void) {
         }
     }
 }
-

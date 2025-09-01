@@ -1,7 +1,8 @@
 
 set(REQUIRE bt nvs_flash esp_driver_uart esp_driver_gpio)
 
-file(GLOB SOURCE "app/src/*c" 
+file(GLOB SOURCE "app/src/*.c" 
+                 "app/src/impl/*.c"
                  "lib/cli/*.c" 
                  "lib/libswd/*.c")
 
