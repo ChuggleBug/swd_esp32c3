@@ -31,7 +31,8 @@ const char *SHELL_PROMPT = "swd ble $ ";
 
 /* NimBLE Defines */
 #define BLE_DEVICE_NAME "swd-cli"
-#define NORDIC_BUFSZ 512
+#define IO_BUFSZ_MAX 512
+#define IO_MTU_DEFAULT 128
 #define USE_RANDOM_ADDRESSS 1
 
 /*
@@ -66,19 +67,15 @@ static void app_advertise(void);
 // extern void ble_store_config_init(void);
 /* NimBLE Private Variables */
 static uint8_t own_addr_type;
-char rx_buf[NORDIC_BUFSZ];
-char tx_buf[NORDIC_BUFSZ];
-
-/*
- * NimBLE connection mutex
- * In order to block
- */
-static SemaphoreHandle_t bleConnMutex;
+static bool first_client_notif_set = false;
+static uint16_t client_mtu = IO_MTU_DEFAULT;
+static char rx_buf[IO_BUFSZ_MAX];
+static char tx_buf[IO_BUFSZ_MAX];
 
 /* BLE GATT Service Definitions */
-uint16_t app_ble_conn_handle;
-uint16_t app_ble_rx_chr_handle;
-uint16_t app_ble_tx_chr_handle;
+static uint16_t app_ble_conn_handle;
+static uint16_t app_ble_rx_chr_handle;
+static uint16_t app_ble_tx_chr_handle;
 static const struct ble_gatt_svc_def app_ble_svc_gatt_defs[] = {
     {
         /*** Service: Serial over BLE */
@@ -119,17 +116,21 @@ void cli_printf(const char *fmt, ...);
 const char *cli_read_str(void);
 bool cli_read_ready(void);
 
+/* LED utilities */
+extern void app_led_init();
+extern void app_led_set();
+extern void app_led_reset();
+
 void cli_printf(const char *fmt, ...) {
-    esp_err_t err;
     va_list arg;
     struct os_mbuf *om;
-    memset(tx_buf, 0, NORDIC_BUFSZ);
     va_start(arg, fmt);
-    vsnprintf(tx_buf, NORDIC_BUFSZ, fmt, arg);
+    vsnprintf(tx_buf, IO_BUFSZ_MAX, fmt, arg);
+
     // Send data over buffer
-    om = ble_hs_mbuf_from_flat(tx_buf, NORDIC_BUFSZ);
-    ESP_LOGI(TAG, "|Sending %s|", tx_buf);
-    err = ble_gatts_notify_custom(app_ble_conn_handle, app_ble_tx_chr_handle, om);
+    om = ble_hs_mbuf_from_flat(tx_buf, IO_BUFSZ_MAX);
+    ESP_LOGI(TAG, "Sending |%s|", tx_buf);
+    ble_gatts_notify_custom(app_ble_conn_handle, app_ble_tx_chr_handle, om);
     va_end(arg);
 }
 
@@ -150,7 +151,8 @@ void cli_impl_init_task(void *arg) {
     int rc;
     esp_err_t ret;
 
-    bleConnMutex = xSemaphoreCreateBinary();
+    app_led_init();
+    app_led_set();
 
     ret = nvs_flash_init();
     if (ret != ESP_OK) {
@@ -168,11 +170,6 @@ void cli_impl_init_task(void *arg) {
     ble_hs_cfg.reset_cb          = app_on_reset;
     ble_hs_cfg.sync_cb           = app_on_sync;
     ble_hs_cfg.gatts_register_cb = app_gatt_svr_register_cb;
-    // ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
-
-    // Security management configurations
-    // ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
-    // ble_hs_cfg.sm_sc = 0;
 
     /* Register custom service */
     ble_svc_gap_init();
@@ -196,8 +193,6 @@ void cli_impl_init_task(void *arg) {
         ESP_LOGE(TAG, "Failed to set device name");
         vTaskDelete(NULL);
     }
-
-    // ble_store_config_init();
 
     nimble_port_freertos_init(app_nimble_host_task);
 
@@ -253,13 +248,9 @@ static void app_advertise(void) {
     int rc;
 
     memset(&fields, 0, sizeof fields);
-
-    /* Advertise two flags:
-     *     o Discoverability in forthcoming advertisement (general)
-     *     o BLE-only (BR/EDR unsupported).
-     */
+    
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
-
+    
     name                    = ble_svc_gap_device_name();
     fields.name             = (uint8_t *)name;
     fields.name_len         = strlen(name);
@@ -301,7 +292,6 @@ static int app_gap_event(struct ble_gap_event *event, void *arg) {
         if (event->connect.status == 0) {
             rc = ble_gap_conn_find(event->connect.conn_handle, &desc);
             assert(rc == 0);
-            // bleprph_print_conn_desc(&desc);
         }
         ESP_LOGI(TAG, "\n");
 
@@ -315,8 +305,10 @@ static int app_gap_event(struct ble_gap_event *event, void *arg) {
     case BLE_GAP_EVENT_DISCONNECT:
         app_ble_conn_handle = 0;
         ESP_LOGI(TAG, "disconnect; reason=%d ", event->disconnect.reason);
-        // bleprph_print_conn_desc(&event->disconnect.conn);
         ESP_LOGI(TAG, "\n");
+
+        client_mtu = IO_MTU_DEFAULT;
+        app_led_set();
 
         /* Connection terminated; resume advertising. */
         app_advertise();
@@ -327,7 +319,6 @@ static int app_gap_event(struct ble_gap_event *event, void *arg) {
         ESP_LOGI(TAG, "connection updated; status=%d ", event->conn_update.status);
         rc = ble_gap_conn_find(event->conn_update.conn_handle, &desc);
         assert(rc == 0);
-        // bleprph_print_conn_desc(&desc);
         ESP_LOGI(TAG, "\n");
         return 0;
 
@@ -341,7 +332,6 @@ static int app_gap_event(struct ble_gap_event *event, void *arg) {
         ESP_LOGI(TAG, "encryption change event; status=%d ", event->enc_change.status);
         rc = ble_gap_conn_find(event->enc_change.conn_handle, &desc);
         assert(rc == 0);
-        // bleprph_print_conn_desc(&desc);
         ESP_LOGI(TAG, "\n");
         return 0;
 
@@ -362,8 +352,10 @@ static int app_gap_event(struct ble_gap_event *event, void *arg) {
                  event->subscribe.prev_indicate, event->subscribe.cur_indicate);
         // Only start the connection when the client is listening to TX
         if (event->subscribe.attr_handle == app_ble_tx_chr_handle &&
-            event->subscribe.cur_notify == 1) {
-            ESP_LOGI(TAG, "Client subscribed to TX characterisitic");
+            event->subscribe.cur_notify == 1 && first_client_notif_set == false) {
+            app_led_reset();
+            first_client_notif_set = true;
+            ESP_LOGI(TAG, "Client subscribed to TX characterisitic for the first time");
             xTaskNotifyGive(cli_main_task);
         }
         return 0;
@@ -371,6 +363,10 @@ static int app_gap_event(struct ble_gap_event *event, void *arg) {
     case BLE_GAP_EVENT_MTU:
         ESP_LOGI(TAG, "mtu update event; conn_handle=%d cid=%d mtu=%d\n", event->mtu.conn_handle,
                  event->mtu.channel_id, event->mtu.value);
+        client_mtu = event->mtu.value;
+        if (client_mtu > IO_BUFSZ_MAX) {
+            client_mtu = IO_BUFSZ_MAX;
+        }
         return 0;
     default:
         ESP_LOGI(TAG, "GAP Unhandled Event %d", event->type);
@@ -409,17 +405,20 @@ void app_gatt_svr_register_cb(struct ble_gatt_register_ctxt *ctxt, void *arg) {
 // RX Characteristic (Central → Peripheral)
 static int app_ble_gatt_rx_access_cb(uint16_t conn_handle, uint16_t attr_handle,
                                      struct ble_gatt_access_ctxt *ctxt, void *arg) {
-    const ble_uuid_t *uuid;
-    int rc;
+    // const ble_uuid_t *uuid;
+    // int rc;
     uint16_t len;
 
     switch (ctxt->op) {
     case BLE_GATT_ACCESS_OP_WRITE_CHR: {
         ESP_LOGI(TAG, "RX Write length: %d", ctxt->om->om_len);
+        memset(rx_buf, 0, IO_BUFSZ_MAX);
         len = OS_MBUF_PKTLEN(ctxt->om);
-        // TODO: buffer overflow
-        memcpy(rx_buf, (const char*)ctxt->om->om_data, len);
-        rx_buf[len] = '\0';
+        if (len > IO_BUFSZ_MAX - 1) {
+            ESP_LOGW(TAG, "Buffer overflow detected. Packet length %d, Buffer length %d", len, IO_BUFSZ_MAX);
+            len = IO_BUFSZ_MAX - 1;
+        }
+        ble_hs_mbuf_to_flat(ctxt->om, rx_buf, len, NULL);
         xTaskNotifyGive(cli_main_task);
         break;
     }
@@ -429,57 +428,15 @@ static int app_ble_gatt_rx_access_cb(uint16_t conn_handle, uint16_t attr_handle,
     }
 
     return 0;
-    //   ESP_LOGI(TAG, "RX Access CB triggered");
-    //   ESP_LOGI(TAG, "Conn Handle: %d, Attr Handle: %d", conn_handle,
-    //   attr_handle); ESP_LOGI(TAG, "Op: %d", ctxt->op);
-
-    //   // Check if this is a write
-    //   if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR ||
-    //       ctxt->op == BLE_GATT_ACCESS_OP_WRITE_DSC) {
-    //     ESP_LOGI(TAG, "RX Write length: %d", ctxt->om->om_len);
-
-    //     // Print data as hex
-    //     uint8_t *data = ctxt->om->om_data;
-    //     char buf[3 * ctxt->om->om_len + 1];
-    //     char *p = buf;
-    //     for (int i = 0; i < ctxt->om->om_len; i++) {
-    //       p += sprintf(p, "%02X ", data[i]);
-    //     }
-    //     ESP_LOGI(TAG, "RX Data: %s", buf);
-    //   }
-
-    //   return 0; // Success
 }
 
 // TX Characteristic (Peripheral → Central)
 static int app_ble_gatt_tx_access_cb(uint16_t conn_handle, uint16_t attr_handle,
                                      struct ble_gatt_access_ctxt *ctxt, void *arg) {
-    // const ble_uuid_t *uuid;
-    // int rc;
-    uint16_t len;
-
     switch (ctxt->op) {
-    case BLE_GATT_CHR_F_NOTIFY: {
-        printf("Notified");
-        len = OS_MBUF_PKTLEN(ctxt->om);
-        for (int i = 0; i < len; i++) {
-            printf("0x%02x, ", ctxt->om->om_data[i]);
-        }
-        break;
-    }
     default:
         ESP_LOGW(TAG, "Not handled tx operation");
     }
 
     return 0;
-    //   ESP_LOGI(TAG, "TX Access CB triggered");
-    //   ESP_LOGI(TAG, "Conn Handle: %d, Attr Handle: %d", conn_handle,
-    //   attr_handle); ESP_LOGI(TAG, "Op: %d", ctxt->op);
-
-    //   // TX is usually Notify-only; log if central attempts to read
-    //   if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
-    //     ESP_LOGI(TAG, "TX Read requested, length: %d", ctxt->om->om_len);
-    //   }
-
-    //   return 0; // Success
 }
