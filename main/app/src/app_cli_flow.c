@@ -1,5 +1,6 @@
 
 #include <string.h>
+#include <strings.h>
 #include <stdbool.h>
 
 #include "cli_config.h"
@@ -199,59 +200,6 @@ int step_handler(int argc, const char** argv) {
     } else {
         cli_printf("Target Stepped but could not fext instruction address (%s)" NEWLINE, swd_err_as_str(err));
     }
-
-    return CLI_OK;
-}
-
-int status_handler(int argc, const char** argv) {
-    swd_err_t err;
-    uint32_t rdata;
-    char* str;
-    bool is_halted;
-    char fmt_buf[11];
-
-    cli_printf("####### Status Report #######" NEWLINE);
-
-    // Constants
-    cli_printf("Host state:     %s" NEWLINE, swd_host.is_stopped ? "Stopped" : "Started");
-    cli_printf("DAP state:      %s" NEWLINE, swd_dap.is_stopped ? "Stopped" : "Started");
-    
-    // Constants which require port reading
-    err = swd_dap_port_read(&swd_dap, DP_IDCODE, &rdata);
-    if (err != SWD_OK) {
-        str = "Uknown";
-    } else {
-        snprintf(fmt_buf, 11, PRIx32_FMT, rdata);
-        str = fmt_buf;
-    }
-    cli_printf("DP IDCOE:       %s" NEWLINE, str);
-    
-    err = swd_dap_port_read(&swd_dap, AP_IDR, &rdata);
-    if (err != SWD_OK) {
-        str = "Uknown";
-    } else {
-        snprintf(fmt_buf, 11, PRIx32_FMT, rdata);
-        str = fmt_buf;
-    }
-    cli_printf("AP IDR:         %s" NEWLINE, str);
-    
-    err = swd_host_get_breakpoint_count(&swd_host, &rdata);
-    if (err != SWD_OK) {
-        str = "Uknown";
-    } else {
-        snprintf(fmt_buf, 11, "%" PRIi32, rdata);
-        str = fmt_buf;
-    }
-    cli_printf("Number of HW breakpoints: %s" NEWLINE, str);
-
-    // Mutable values
-    err = swd_host_is_target_halted(&swd_host, &is_halted);
-    if (err != SWD_OK) {
-        str = "Unknown";
-    } else {
-        str = is_halted ? "Halted" : "Running";
-    }
-    cli_printf("Target state:   %s" NEWLINE, str);
 
     return CLI_OK;
 }
