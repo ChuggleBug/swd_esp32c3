@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <ctype.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -23,6 +24,7 @@
 #include "services/gatt/ble_svc_gatt.h"
 
 #include "cli_config.h"
+#include "cli_io.h"
 #include "main.h"
 
 static const char *TAG   = "cli-impl";
@@ -120,17 +122,28 @@ extern void app_led_init();
 extern void app_led_set();
 extern void app_led_reset();
 
+/* String utilities */
+char *str_prettify(const char* str);
+
 void cli_printf(const char *fmt, ...) {
+    char *pretty_buf;
+    uint32_t len;
     va_list arg;
     struct os_mbuf *om;
+
     va_start(arg, fmt);
+    // Cant rely on vsnprintf's return value
     vsnprintf(tx_buf, IO_BUFSZ_MAX, fmt, arg);
+    len = strlen(tx_buf);
+    pretty_buf = str_prettify(tx_buf);
 
     // Send data over buffer
-    om = ble_hs_mbuf_from_flat(tx_buf, IO_BUFSZ_MAX);
-    ESP_LOGI(TAG, "Sending |%s|", tx_buf);
+    om = ble_hs_mbuf_from_flat(tx_buf, len);
+    ESP_LOGI(TAG, "Sending |%s| (%d bytes)", pretty_buf, len);
     ble_gatts_notify_custom(app_ble_conn_handle, app_ble_tx_chr_handle, om);
     va_end(arg);
+
+    free(pretty_buf);
 }
 
 #ifdef CLI_TEXT_INPUT_PACKET
@@ -140,10 +153,62 @@ const char *cli_read_str(void) {
 #endif // CLI_TEXT_INPUT_PACKET
 
 bool cli_read_ready(void) {
+    char *pretty_buf;
+    uint32_t len;
     // Block until a notified that a read occurred
     ulTaskNotifyTake(pdPASS, portMAX_DELAY);
-    ESP_LOGI(TAG, "Data Arrived: %s", rx_buf);
+    
+    len = strlen(rx_buf);
+    pretty_buf = str_prettify(rx_buf);
+    ESP_LOGI(TAG, "Data Arrived: |%s| (%d bytes)", pretty_buf, len);
+    free(pretty_buf);
     return true;
+}
+
+char *str_prettify(const char* str) {
+    uint32_t bufsz = 0;
+    uint32_t len = strlen(str);
+    for (size_t i = 0; i < len; i++) {
+        bufsz += (isspace((int)str[i]) && str[i] != ' ') ? 2 : 1;
+    }
+
+    char *pretty_buf = (char *)malloc((bufsz + 1) * sizeof(char));
+    pretty_buf[0]    = '\0';
+    char esc_buf[3]; // Escape characters
+    esc_buf[0] = '\\';
+    esc_buf[2] = '\0';
+    char cpy_buf[2]; // Regular characters
+    cpy_buf[1] = '\0';
+    for (size_t i = 0; i < len; i++) {
+        switch (str[i]) {
+        case '\n':
+            esc_buf[1] = 'n';
+            strncat(pretty_buf, esc_buf, bufsz + 1);
+            break;
+        case '\r':
+            esc_buf[1] = 'r';
+            strncat(pretty_buf, esc_buf, bufsz + 1);
+            break;
+        case '\t':
+            esc_buf[1] = 't';
+            strncat(pretty_buf, esc_buf, bufsz + 1);
+            break;
+        case '\v':
+            esc_buf[1] = 'v';
+            strncat(pretty_buf, esc_buf, bufsz + 1);
+            break;
+        case '\f':
+            esc_buf[1] = 'f';
+            strncat(pretty_buf, esc_buf, bufsz + 1);
+            break;
+        default:
+            cpy_buf[0] = str[i];
+            strncat(pretty_buf, cpy_buf, bufsz + 1);
+            break;
+        }
+    }
+
+    return pretty_buf;
 }
 
 void cli_impl_init_task(void *arg) {

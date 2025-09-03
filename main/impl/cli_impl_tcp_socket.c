@@ -62,6 +62,9 @@ extern void app_led_init();
 extern void app_led_set();
 extern void app_led_reset();
 
+/* String utilities */
+char *str_prettify(const char* str);
+
 /* Network Management */
 void cli_impl_init_task(void *args);
 static void network_listener_task(void *args);
@@ -85,6 +88,7 @@ const char *cli_read_str(void) {
 bool cli_read_ready(void) {
     struct pollfd pfd;
     ssize_t rd_cnt;
+    char* pretty_buf;
 
     while (1) {
         memset(&pfd, 0, sizeof(pfd));
@@ -124,45 +128,59 @@ bool cli_read_ready(void) {
 
             rd_buf[rd_cnt] = '\0';
 
-            // Mostly for pretty printing
-            uint32_t bufsz = 0;
-            for (size_t i = 0; i < rd_cnt; i++) {
-                bufsz += isspace((int)rd_buf[i]) ? 2 : 1;
-            }
-
-            char *pretty_buf = (char *)malloc((bufsz + 1) * sizeof(char));
-            pretty_buf[0]    = '\0';
-            char esc_buf[3]; // Escape characters
-            esc_buf[0] = '\\';
-            esc_buf[2] = '\0';
-            char cpy_buf[2]; // Regular characters
-            cpy_buf[1] = '\0';
-            for (size_t i = 0; i < rd_cnt; i++) {
-                switch (rd_buf[i]) {
-                case '\n':
-                    esc_buf[1] = 'n';
-                    strncat(pretty_buf, esc_buf, bufsz + 1);
-                    break;
-                case '\r':
-                    esc_buf[1] = 'r';
-                    strncat(pretty_buf, esc_buf, bufsz + 1);
-                    break;
-                case '\t':
-                    esc_buf[1] = 't';
-                    strncat(pretty_buf, esc_buf, bufsz + 1);
-                    break;
-                default:
-                    cpy_buf[0] = rd_buf[i];
-                    strncat(pretty_buf, cpy_buf, bufsz + 1);
-                    break;
-                }
-            }
+            pretty_buf = str_prettify(rd_buf);
 
             ESP_LOGI(TAG, "Data read from client (%d bytes): |%s|", (int)rd_cnt, pretty_buf);
             free(pretty_buf);
             return true;
         }
     }
+}
+
+char *str_prettify(const char* str) {
+    uint32_t bufsz = 0;
+    uint32_t len = strlen(str);
+    for (size_t i = 0; i < len; i++) {
+        bufsz += (isspace((int)str[i]) && str[i] != ' ') ? 2 : 1;
+    }
+
+    char *pretty_buf = (char *)malloc((bufsz + 1) * sizeof(char));
+    pretty_buf[0]    = '\0';
+    char esc_buf[3]; // Escape characters
+    esc_buf[0] = '\\';
+    esc_buf[2] = '\0';
+    char cpy_buf[2]; // Regular characters
+    cpy_buf[1] = '\0';
+    for (size_t i = 0; i < len; i++) {
+        switch (str[i]) {
+        case '\n':
+            esc_buf[1] = 'n';
+            strncat(pretty_buf, esc_buf, bufsz + 1);
+            break;
+        case '\r':
+            esc_buf[1] = 'r';
+            strncat(pretty_buf, esc_buf, bufsz + 1);
+            break;
+        case '\t':
+            esc_buf[1] = 't';
+            strncat(pretty_buf, esc_buf, bufsz + 1);
+            break;
+        case '\v':
+            esc_buf[1] = 'v';
+            strncat(pretty_buf, esc_buf, bufsz + 1);
+            break;
+        case '\f':
+            esc_buf[1] = 'f';
+            strncat(pretty_buf, esc_buf, bufsz + 1);
+            break;
+        default:
+            cpy_buf[0] = str[i];
+            strncat(pretty_buf, cpy_buf, bufsz + 1);
+            break;
+        }
+    }
+
+    return pretty_buf;
 }
 
 void cli_impl_init_task(void *args) {
