@@ -14,14 +14,13 @@
 #include "sdkconfig.h"
 
 #include "console/console.h"
+#include "driver/uart.h"
 #include "host/ble_hs.h"
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
-// #include "ble_spp_server.h"
-#include "driver/uart.h"
 
 #include "cli_config.h"
 #include "main.h"
@@ -68,7 +67,7 @@ static void app_advertise(void);
 /* NimBLE Private Variables */
 static uint8_t own_addr_type;
 static bool first_client_notif_set = false;
-static uint16_t client_mtu = IO_MTU_DEFAULT;
+static uint16_t client_mtu         = IO_MTU_DEFAULT;
 static char rx_buf[IO_BUFSZ_MAX];
 static char tx_buf[IO_BUFSZ_MAX];
 
@@ -248,9 +247,9 @@ static void app_advertise(void) {
     int rc;
 
     memset(&fields, 0, sizeof fields);
-    
+
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
-    
+
     name                    = ble_svc_gap_device_name();
     fields.name             = (uint8_t *)name;
     fields.name_len         = strlen(name);
@@ -415,7 +414,8 @@ static int app_ble_gatt_rx_access_cb(uint16_t conn_handle, uint16_t attr_handle,
         memset(rx_buf, 0, IO_BUFSZ_MAX);
         len = OS_MBUF_PKTLEN(ctxt->om);
         if (len > IO_BUFSZ_MAX - 1) {
-            ESP_LOGW(TAG, "Buffer overflow detected. Packet length %d, Buffer length %d", len, IO_BUFSZ_MAX);
+            ESP_LOGW(TAG, "Buffer overflow detected. Packet length %d, Buffer length %d", len,
+                     IO_BUFSZ_MAX);
             len = IO_BUFSZ_MAX - 1;
         }
         ble_hs_mbuf_to_flat(ctxt->om, rx_buf, len, NULL);

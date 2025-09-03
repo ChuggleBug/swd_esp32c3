@@ -2,32 +2,32 @@
 #include <errno.h>
 
 #include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "freertos/event_groups.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 
-#include "esp_log.h"
 #include "esp_err.h"
-#include "esp_wifi.h"
+#include "esp_log.h"
 #include "esp_system.h"
+#include "esp_wifi.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
+#include "arch/cc.h"
 #include "lwip/sockets.h"
 #include "sys/poll.h"
-#include "arch/cc.h"
 
 #include "cli_config.h"
 #include "cli_io.h"
 #include "main.h"
 
-static const char* TAG = "cli_impl";
-const char *SHELL_PROMPT = "swd tcp $ "; 
+static const char *TAG   = "cli_impl";
+const char *SHELL_PROMPT = "swd tcp $ ";
 
 /* WIFI Network Defines */
-#define CLI_WIFI_SSID       CONFIG_WIFI_SSID
-#define CLI_WIFI_PASSWORD   CONFIG_WIFI_PASSWORD
-#define WIFI_RETRY_COUNT    5
+#define CLI_WIFI_SSID CONFIG_WIFI_SSID
+#define CLI_WIFI_PASSWORD CONFIG_WIFI_PASSWORD
+#define WIFI_RETRY_COUNT 5
 #define WIFI_AUTHMODE WIFI_AUTH_WPA2_PSK
 #define WIFI_CONNECTED_BIT BIT0
 #define WIFI_FAIL_BIT BIT1
@@ -39,22 +39,22 @@ char rd_buf[READ_BUFSZ];
 
 /* WIFI Network Private Variables */
 static int wifi_retry_count = 0;
-static int server_fd = -1;
-static int client_fd = -1;
-static esp_netif_t *netif = NULL;
+static int server_fd        = -1;
+static int client_fd        = -1;
+static esp_netif_t *netif   = NULL;
 static esp_event_handler_instance_t ip_event_handler;
 static esp_event_handler_instance_t wifi_event_handler;
 static EventGroupHandle_t s_wifi_event_group = NULL;
 
-/* 
- * CLI IO Implementations 
+/*
+ * CLI IO Implementations
  * Relies on a *PACKET* based communication
  */
 #ifdef CLI_TEXT_INPUT_STREAM
 #error "This tcp socket cli io implementation relies on the packet input config to to be set"
 #endif // CLI_TEXT_INPUT_STREAM
-void cli_printf(const char* fmt, ...);
-const char* cli_read_str(void);
+void cli_printf(const char *fmt, ...);
+const char *cli_read_str(void);
 bool cli_read_ready(void);
 
 /* LED utilities */
@@ -66,11 +66,10 @@ extern void app_led_reset();
 void cli_impl_init_task(void *args);
 static void network_listener_task(void *args);
 static void ip_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
-static void wifi_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
+static void wifi_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id,
+                          void *event_data);
 
-
-
-void cli_printf(const char* fmt, ...) {
+void cli_printf(const char *fmt, ...) {
     va_list arg;
     va_start(arg, fmt);
     vdprintf(client_fd, fmt, arg);
@@ -78,7 +77,7 @@ void cli_printf(const char* fmt, ...) {
 }
 
 #ifdef CLI_TEXT_INPUT_PACKET
-const char* cli_read_str(void) {
+const char *cli_read_str(void) {
     return rd_buf;
 }
 #endif // CLI_TEXT_INPUT_PACKET
@@ -89,7 +88,7 @@ bool cli_read_ready(void) {
 
     while (1) {
         memset(&pfd, 0, sizeof(pfd));
-        pfd.fd = client_fd;
+        pfd.fd     = client_fd;
         pfd.events = POLLIN;
 
         if (poll(&pfd, 1, -1) == -1) {
@@ -130,9 +129,9 @@ bool cli_read_ready(void) {
             for (size_t i = 0; i < rd_cnt; i++) {
                 bufsz += isspace((int)rd_buf[i]) ? 2 : 1;
             }
-            
+
             char *pretty_buf = (char *)malloc((bufsz + 1) * sizeof(char));
-            pretty_buf[0] = '\0';
+            pretty_buf[0]    = '\0';
             char esc_buf[3]; // Escape characters
             esc_buf[0] = '\\';
             esc_buf[2] = '\0';
@@ -158,7 +157,7 @@ bool cli_read_ready(void) {
                     break;
                 }
             }
-            
+
             ESP_LOGI(TAG, "Data read from client (%d bytes): |%s|", (int)rd_cnt, pretty_buf);
             free(pretty_buf);
             return true;
@@ -179,7 +178,7 @@ void cli_impl_init_task(void *args) {
     ESP_ERROR_CHECK(esp_wifi_set_default_wifi_sta_handlers());
 
     netif = esp_netif_create_default_wifi_sta();
-    if ( netif == NULL ) {
+    if (netif == NULL) {
         ESP_LOGE(TAG, "Failed to setup netif");
         vTaskDelete(NULL);
     }
@@ -187,29 +186,24 @@ void cli_impl_init_task(void *args) {
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
 
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT,
-                                                        ESP_EVENT_ANY_ID,
-                                                        &wifi_event_cb,
-                                                        NULL,
-                                                        &wifi_event_handler));
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT,
-                                                        ESP_EVENT_ANY_ID,
-                                                        &ip_event_cb,
-                                                        NULL,
-                                                        &ip_event_handler));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
+                                                        &wifi_event_cb, NULL, &wifi_event_handler));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, ESP_EVENT_ANY_ID, &ip_event_cb,
+                                                        NULL, &ip_event_handler));
 
     /* Connect to network inteface */
     wifi_config_t wifi_config = {
-        .sta = {
-            // this sets the weakest authmode accepted in fast scan mode (default)
-            .threshold.authmode = WIFI_AUTHMODE,
-        },
+        .sta =
+            {
+                // this sets the weakest authmode accepted in fast scan mode (default)
+                .threshold.authmode = WIFI_AUTHMODE,
+            },
     };
 
-    strncpy((char*)wifi_config.sta.ssid, CLI_WIFI_SSID, sizeof(wifi_config.sta.ssid));
-    strncpy((char*)wifi_config.sta.password, CLI_WIFI_PASSWORD, sizeof(wifi_config.sta.password));
+    strncpy((char *)wifi_config.sta.ssid, CLI_WIFI_SSID, sizeof(wifi_config.sta.ssid));
+    strncpy((char *)wifi_config.sta.password, CLI_WIFI_PASSWORD, sizeof(wifi_config.sta.password));
 
-    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE)); // default is WIFI_PS_MIN_MODEM
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));          // default is WIFI_PS_MIN_MODEM
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM)); // default is WIFI_STORAGE_FLASH
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
@@ -219,7 +213,7 @@ void cli_impl_init_task(void *args) {
     ESP_ERROR_CHECK(esp_wifi_start());
 
     EventBits_t bits = xEventGroupWaitBits(s_wifi_event_group, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
-        pdFALSE, pdFALSE, portMAX_DELAY);
+                                           pdFALSE, pdFALSE, portMAX_DELAY);
 
     if (bits & WIFI_CONNECTED_BIT) {
         ESP_LOGI(TAG, "Connected to Wi-Fi network: %s", wifi_config.sta.ssid);
@@ -254,11 +248,11 @@ static void network_listener_task(void *args) {
         ESP_LOGE(TAG, "Could not setup socket options");
         vTaskDelete(NULL);
     }
-    address.sin_family = AF_INET;
+    address.sin_family      = AF_INET;
     address.sin_addr.s_addr = INADDR_ANY;
-    address.sin_port = htons(PORT_NUMBER);
+    address.sin_port        = htons(PORT_NUMBER);
 
-    if (bind(server_fd, (struct sockaddr*)&address, sizeof(address)) < 0) {
+    if (bind(server_fd, (struct sockaddr *)&address, sizeof(address)) < 0) {
         ESP_LOGE(TAG, "Could not bind socket");
         vTaskDelete(NULL);
     }
@@ -272,7 +266,7 @@ static void network_listener_task(void *args) {
     ESP_LOGI(TAG, "Waiting for accept...");
     app_led_set();
     while (1) {
-        client_fd = accept(server_fd, (struct sockaddr*)&address, &addrlen);
+        client_fd = accept(server_fd, (struct sockaddr *)&address, &addrlen);
         if (client_fd < 0) {
             ESP_LOGE(TAG, "Could not accept client");
             continue;
@@ -283,10 +277,10 @@ static void network_listener_task(void *args) {
     }
 }
 
-static void ip_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
+static void ip_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id,
+                        void *event_data) {
     ESP_LOGI(TAG, "Handling IP event, event code 0x%" PRIx32, event_id);
-    switch (event_id)
-    {
+    switch (event_id) {
     case (IP_EVENT_STA_GOT_IP):
         ip_event_got_ip_t *event_ip = (ip_event_got_ip_t *)event_data;
         ESP_LOGI(TAG, "Got IP: " IPSTR, IP2STR(&event_ip->ip_info.ip));
@@ -308,11 +302,11 @@ static void ip_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id
     }
 }
 
-static void wifi_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
+static void wifi_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id,
+                          void *event_data) {
     ESP_LOGI(TAG, "Handling Wi-Fi event, event code 0x%" PRIx32, event_id);
 
-    switch (event_id)
-    {
+    switch (event_id) {
     case (WIFI_EVENT_WIFI_READY):
         ESP_LOGI(TAG, "Wi-Fi ready");
         break;
