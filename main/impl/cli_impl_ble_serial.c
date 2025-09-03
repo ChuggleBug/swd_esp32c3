@@ -351,11 +351,13 @@ static int app_gap_event(struct ble_gap_event *event, void *arg) {
                  event->subscribe.prev_indicate, event->subscribe.cur_indicate);
         // Only start the connection when the client is listening to TX
         if (event->subscribe.attr_handle == app_ble_tx_chr_handle &&
-            event->subscribe.cur_notify == 1 && first_client_notif_set == false) {
+            event->subscribe.cur_notify == 1) {
             app_led_reset();
-            first_client_notif_set = true;
-            ESP_LOGI(TAG, "Client subscribed to TX characterisitic for the first time");
-            xTaskNotifyGive(cli_main_task);
+            if (first_client_notif_set == false) {
+                first_client_notif_set = true;
+                ESP_LOGI(TAG, "Client subscribed to TX characterisitic for the first time");
+                xTaskNotifyGive(cli_main_task);
+            }
         }
         return 0;
 
