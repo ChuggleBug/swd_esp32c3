@@ -13,8 +13,8 @@ static int test_handler(int argc, const char **argv);
 
 const cmd_elem_t command_table[] = {
     /* Device Operations */
-    // {"target ", NULL, reset_handler},
-    // {"host", NULL, host_handler}, 
+    {"target", NULL, target_handler},
+    {"host", NULL, host_handler}, 
     {"status", "stat", status_handler},
     
     /* Program Flow Management  */
