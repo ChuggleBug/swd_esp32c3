@@ -73,12 +73,12 @@ int break_handler(int argc, const char** argv) {
             return CLI_EHOSTCOM;
         }
         if (rd_bkpts > 0) {
-            cli_printf("Read %d breakpoint(s): " NEWLINE, rd_bkpts);
+            cli_printf("Read %" PRIi32 " breakpoint(s): " NEWLINE, rd_bkpts);
             for (uint32_t i = 0; i < rd_bkpts; i++) {
-                cli_printf("[%d] -> " PRIx32_FMT NEWLINE, i, bkpts_buf[i]);
+                cli_printf("[%" PRIi32 "] -> " PRIx32_FMT NEWLINE, i, bkpts_buf[i]);
             }   
         } else {
-            cli_printf("No breakpoints stored" NEWLINE, rd_bkpts);    
+            cli_printf("No breakpoints stored" NEWLINE);    
         }
         return CLI_OK;
     }
@@ -155,7 +155,7 @@ int halt_handler(int argc, const char** argv) {
     if (err == SWD_OK) {
         cli_printf("Next instruction = " PRIx32_FMT NEWLINE, pc);
     } else {
-        cli_printf("Target Stepped but could not fext instruction address" NEWLINE, swd_err_as_str(err));
+        cli_printf("Target Stepped but could not fext instruction address (%s)" NEWLINE, swd_err_as_str(err));
     }
 
     return CLI_OK;
@@ -197,7 +197,7 @@ int step_handler(int argc, const char** argv) {
     if (err == SWD_OK) {
         cli_printf("Next instruction = " PRIx32_FMT NEWLINE, pc);
     } else {
-        cli_printf("Target Stepped but could not fext instruction address" NEWLINE, swd_err_as_str(err));
+        cli_printf("Target Stepped but could not fext instruction address (%s)" NEWLINE, swd_err_as_str(err));
     }
 
     return CLI_OK;
