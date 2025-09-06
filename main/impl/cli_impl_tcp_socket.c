@@ -160,11 +160,13 @@ char cli_read_char(void) {
 
 bool cli_read_ready(void) {    
     int ret;
+    *rd_buf = '\0';
 
     while (1) {
         ret = read(client_fd, rd_buf, 1);
         if (ret == -1) {
             ESP_LOGI(TAG, "Lost connection to client. Reconnecting...");
+            close(client_fd);
             client_fd = -1;
             app_led_set();
             xTaskNotifyGive(listen_task);
@@ -330,7 +332,7 @@ static void network_listener_task(void *args) {
     while (1) {
         client_fd = accept(server_fd, (struct sockaddr *)&address, &addrlen);
         if (client_fd < 0) {
-            ESP_LOGE(TAG, "Could not accept client");
+            ESP_LOGE(TAG, "Could not accept client (%s)", strerror(errno));
             continue;
         }
 
@@ -339,13 +341,13 @@ static void network_listener_task(void *args) {
         // Configure to block on read
         flags = fcntl(client_fd, F_GETFL, 0);
         if (flags == -1){
-            ESP_LOGW(TAG, "Issue reading client socket flags");
+            ESP_LOGW(TAG, "Issue reading client socket flags (%s)", strerror(errno));
             close(client_fd);
             continue;
         }
         flags &= ~O_NONBLOCK;
         if (fcntl(client_fd, F_SETFL, flags) == -1) {
-            ESP_LOGW(TAG, "Issue setting client socket flags");
+            ESP_LOGW(TAG, "Issue setting client socket flags (%s)", strerror(errno));
             close(client_fd);
             continue;
         }
