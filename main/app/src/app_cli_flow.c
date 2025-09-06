@@ -101,7 +101,7 @@ int break_handler(int argc, const char** argv) {
     else if (add_cmd) {
         uint32_t bkpt_addr;
         bkpt_addr = strtoul(argv[2], &endptr, 0);
-        if (endptr != '\0') {
+        if (*endptr != '\0') {
             cli_printf("Error parsing %s" NEWLINE, argv[2]);
             return CLI_EINVAL;
         }
@@ -121,8 +121,8 @@ int break_handler(int argc, const char** argv) {
     } 
     else if (delete_cmd) {
         uint32_t bkpt_addr;
-        bkpt_addr = strtoul(argv[2], &endptr, 0); // TODO: Fix
-        if (*endptr != NULL) {
+        bkpt_addr = strtoul(argv[2], &endptr, 0);
+        if (*endptr != '\0') {
             cli_printf("Error parsing %s" NEWLINE, argv[2]);
             return CLI_EINVAL;
         }

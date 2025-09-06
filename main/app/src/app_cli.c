@@ -25,13 +25,12 @@ const cmd_elem_t command_table[] = {
     {"next", "n", step_handler}, // No difference between next and step
 
     /* Data Management */
-    // {"memory", "mem", memory_handler},
-    // {"register", "reg", register_handler},
+    {"memory", "mem", memory_handler},
+    {"register", "reg", register_handler},
 
-    /* */
-    // {"information", "info", information_handler}, // TODO: Not done
-    // {"port", NULL, port_handler},  // TODO: Not done
-    // {"help", NULL, help_handler}, // TODO: Not done
+    /* Other */
+    {"port", NULL, port_handler},
+    {"help", NULL, help_handler},
 
     /* Testing command */
     {"test", NULL, test_handler},
@@ -54,7 +53,7 @@ static int test_handler(int argc, const char **argv) {
         arg = argv[i];
         cli_printf("%d -> |%s|" NEWLINE "      |-> ", i, arg);
         while ( (c = *(arg++)) != '\0') {
-            cli_printf("0x%02x, ", c);
+            cli_printf(PRIx8_FMT ", ", c);
         } 
         cli_printf("\b\b " NEWLINE);
     }
