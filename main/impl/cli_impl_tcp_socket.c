@@ -24,6 +24,12 @@
 static const char *TAG   = "cli_impl";
 const char *SHELL_PROMPT = "swd tcp $ ";
 
+/* Define Guard */
+#if (!defined(CLI_TEXT_INPUT_STREAM) && !defined(CLI_TEXT_INPUT_PACKET)) || \
+    (defined(CLI_TEXT_INPUT_STREAM) && defined(CLI_TEXT_INPUT_PACKET))
+#error "One of the two CLI_TEXT_INPUT_* options needs to be selected"
+#endif
+
 /* WIFI Network Defines */
 #define CLI_WIFI_SSID CONFIG_WIFI_SSID
 #define CLI_WIFI_PASSWORD CONFIG_WIFI_PASSWORD
@@ -34,7 +40,12 @@ const char *SHELL_PROMPT = "swd tcp $ ";
 
 /* Socket communication Defines */
 #define PORT_NUMBER 2001
-#define READ_BUFSZ 1024
+#ifdef CLI_TEXT_INPUT_STREAM
+#define READ_BUFSZ 1
+#endif // CLI_TEXT_INPUT_STREAM
+#ifdef CLI_TEXT_INPUT_PACKET
+#define READ_BUFSZ CMD_STR_BUFZ
+#endif // CLI_TEXT_INPUT_PACKET
 char rd_buf[READ_BUFSZ];
 
 /* WIFI Network Private Variables */
@@ -48,13 +59,15 @@ static EventGroupHandle_t s_wifi_event_group = NULL;
 
 /*
  * CLI IO Implementations
- * Relies on a *PACKET* based communication
+ * Can either use stream or packet based communication
  */
-#ifdef CLI_TEXT_INPUT_STREAM
-#error "This tcp socket cli io implementation relies on the packet input config to to be set"
-#endif // CLI_TEXT_INPUT_STREAM
 void cli_printf(const char *fmt, ...);
+#ifdef CLI_TEXT_INPUT_PACKET
 const char *cli_read_str(void);
+#endif // CLI_TEXT_INPUT_PACKET
+#ifdef CLI_TEXT_INPUT_STREAM
+char cli_read_char(void);
+#endif // CLI_TEXT_INPUT_STREAM
 bool cli_read_ready(void);
 
 /* LED utilities */
@@ -66,6 +79,7 @@ extern void app_led_reset();
 char *str_prettify(const char* str);
 
 /* Network Management */
+TaskHandle_t listen_task = NULL;
 void cli_impl_init_task(void *args);
 static void network_listener_task(void *args);
 static void ip_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
@@ -83,7 +97,6 @@ void cli_printf(const char *fmt, ...) {
 const char *cli_read_str(void) {
     return rd_buf;
 }
-#endif // CLI_TEXT_INPUT_PACKET
 
 bool cli_read_ready(void) {
     struct pollfd pfd;
@@ -107,6 +120,7 @@ bool cli_read_ready(void) {
             client_fd = -1;
 
             app_led_set();
+            xTaskNotifyGive(listen_task);
             ulTaskNotifyTake(pdPASS, portMAX_DELAY); // wait for accept task
             cli_printf("%s", SHELL_PROMPT);
             ESP_LOGI(TAG, "New client connected, resuming poll...");
@@ -122,6 +136,7 @@ bool cli_read_ready(void) {
                 client_fd = -1;
 
                 app_led_set();
+                xTaskNotifyGive(listen_task);
                 ulTaskNotifyTake(pdPASS, portMAX_DELAY);
                 continue;
             }
@@ -136,6 +151,32 @@ bool cli_read_ready(void) {
         }
     }
 }
+#endif // CLI_TEXT_INPUT_PACKET
+
+#ifdef CLI_TEXT_INPUT_STREAM
+char cli_read_char(void) {
+    return *rd_buf;
+}
+
+bool cli_read_ready(void) {    
+    int ret;
+
+    while (1) {
+        ret = read(client_fd, rd_buf, 1);
+        if (ret == -1) {
+            ESP_LOGI(TAG, "Lost connection to client. Reconnecting...");
+            client_fd = -1;
+            app_led_set();
+            xTaskNotifyGive(listen_task);
+            ulTaskNotifyTake(pdPASS, portMAX_DELAY);
+            continue;
+        }
+        // Read was successful
+        break;
+    }
+    return true;
+}
+#endif // CLI_TEXT_INPUT_STREAM
 
 char *str_prettify(const char* str) {
     uint32_t bufsz = 0;
@@ -244,13 +285,16 @@ void cli_impl_init_task(void *args) {
     }
 
     ESP_LOGI(TAG, "Setting up listening socket on port %d", PORT_NUMBER);
-    xTaskCreate(network_listener_task, "Network Listener Task", 4096, NULL, 5, NULL);
+    xTaskCreate(network_listener_task, "Network Listener Task", 4096, NULL, 5, &listen_task);
 
     vTaskDelete(NULL);
 }
 
 static void network_listener_task(void *args) {
     int opt = 1;
+#ifdef CLI_TEXT_INPUT_STREAM
+    int flags;
+#endif // CLI_TEXT_INPUT_STEAM
     struct sockaddr_in address;
     socklen_t addrlen = sizeof(address);
 
@@ -289,9 +333,30 @@ static void network_listener_task(void *args) {
             ESP_LOGE(TAG, "Could not accept client");
             continue;
         }
+
+        // Socket Stream relies on blocking I/O
+#ifdef CLI_TEXT_INPUT_STREAM
+        // Configure to block on read
+        flags = fcntl(client_fd, F_GETFL, 0);
+        if (flags == -1){
+            ESP_LOGW(TAG, "Issue reading client socket flags");
+            close(client_fd);
+            continue;
+        }
+        flags &= ~O_NONBLOCK;
+        if (fcntl(client_fd, F_SETFL, flags) == -1) {
+            ESP_LOGW(TAG, "Issue setting client socket flags");
+            close(client_fd);
+            continue;
+        }
+#endif // CLI_TEXT_INPUT_STREAM
+
         app_led_reset();
         ESP_LOGI(TAG, "Client accepted");
         xTaskNotifyGive(cli_main_task);
+
+        ulTaskNotifyTake(pdPASS, portMAX_DELAY);
+        ESP_LOGI(TAG, "Waiting for accept...");
     }
 }
 
