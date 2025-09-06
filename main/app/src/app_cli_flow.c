@@ -23,6 +23,7 @@ int break_handler(int argc, const char** argv) {
     bool clear_cmd = false;
     bool add_cmd = false;
     bool delete_cmd = false;
+    char *endptr = NULL;
 
     if (argc < 2) {
         return CLI_EFEWARG;
@@ -99,7 +100,11 @@ int break_handler(int argc, const char** argv) {
     }  
     else if (add_cmd) {
         uint32_t bkpt_addr;
-        bkpt_addr = strtoul(argv[2], NULL, 16);
+        bkpt_addr = strtoul(argv[2], &endptr, 0);
+        if (endptr != '\0') {
+            cli_printf("Error parsing %s" NEWLINE, argv[2]);
+            return CLI_EINVAL;
+        }
         
         cli_printf("Adding " PRIx32_FMT NEWLINE, bkpt_addr);
         err = swd_host_add_breakpoint(&swd_host, bkpt_addr);
@@ -116,7 +121,11 @@ int break_handler(int argc, const char** argv) {
     } 
     else if (delete_cmd) {
         uint32_t bkpt_addr;
-        bkpt_addr = strtoul(argv[2], NULL, 16);
+        bkpt_addr = strtoul(argv[2], &endptr, 0); // TODO: Fix
+        if (*endptr != NULL) {
+            cli_printf("Error parsing %s" NEWLINE, argv[2]);
+            return CLI_EINVAL;
+        }
         
         cli_printf("Deleting " PRIx32_FMT NEWLINE, bkpt_addr);
         err = swd_host_remove_breakpoint(&swd_host, bkpt_addr);
