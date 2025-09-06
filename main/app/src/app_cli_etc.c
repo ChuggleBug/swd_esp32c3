@@ -8,21 +8,11 @@
 #include "esp_err.h"
 #include "sdkconfig.h"
 
-#include "esp_vfs.h"
-#include "esp_vfs_fat.h"
-
 #include "cli_config.h"
 #include "cli_io.h"
 
 #include "app_cli.h"
 #include "main.h"
-
-#define STORAGE_MAX_FILES 2
-
-static const char* TAG = "help-dep";
-static bool fatfs_storage_init = false;
-
-static void _setup_fatfs(void);
 
 int port_handler(int argc, const char** argv) {
     if (argc < 2) {
@@ -92,10 +82,6 @@ int help_handler(int argc, const char** argv) {
     size_t bufsz = 64;
     int rd_cnt = 0;
 
-    if (!fatfs_storage_init) {
-        _setup_fatfs();
-    }
-
     file = fopen("/spiflash/help.txt", "r");
     line = malloc(bufsz * sizeof(char));
     if (file == NULL || line == NULL) {
@@ -132,28 +118,4 @@ int help_handler(int argc, const char** argv) {
     fclose(file);
 
     return CLI_OK;
-}
-
-
-static void _setup_fatfs(void) {
-    if (fatfs_storage_init == true) {
-        return;
-    }
-
-    ESP_LOGI(TAG, "Setting up fatfs storage");
-
-    ESP_LOGI(TAG, "Mounting FAT filesystem");
-
-    const esp_vfs_fat_mount_config_t mount_config = {
-            .max_files = STORAGE_MAX_FILES,
-            .format_if_mount_failed = false,
-            .allocation_unit_size = CONFIG_WL_SECTOR_SIZE,
-            .use_one_fat = false,
-    };
-
-    wl_handle_t wl_handle = WL_INVALID_HANDLE;
-
-    ESP_ERROR_CHECK(esp_vfs_fat_spiflash_mount_rw_wl("/spiflash", "storage", &mount_config, &wl_handle));
-    
-    fatfs_storage_init = true;
 }
