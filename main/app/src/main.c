@@ -1,5 +1,7 @@
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <errno.h>
 
 #include "esp_err.h"
 #include "esp_log.h"
@@ -30,11 +32,19 @@ swd_dap_t swd_dap;
 swd_host_t swd_host;
 
 // Test inject data labels for subroutine
-extern uint8_t tiva_data[];
-extern uint32_t tiva_data_size;
+// Defined in some other linked file
+extern uint8_t inject_data[];
+extern uint32_t inject_data_size;
 
 static void init_fatfs_store(void);
 static void subroutine(void);
+
+static void _basic_rom_dump(void);
+static void _basic_sram_inject(void);
+
+// This value is mostly used "for fun"
+// Declared in swd_driver_impl_idf_gpio.c
+extern uint64_t hold_count;
 
 void app_main() {
     BaseType_t ret;
@@ -89,9 +99,90 @@ static void init_fatfs_store(void) {
 }
 
 void subroutine() {
+    // _basic_sram_inject();
+    _basic_rom_dump();
+}
+
+static void _basic_rom_dump(void) {
+    hold_count = 0;
+
+    // Read data present in flash reigon
+    // In this case, the size of the flash is known (256 KB)
+    // Alternatively, the flash can be read until failure, which `rd_cnt` would then report
+    swd_err_t err;
+    uint32_t blksz = 512;
+    uint32_t blkcnt = 512;
+    uint32_t rd_cnt = 0;
+    uint8_t *rd_data = malloc(blksz);
+    if (rd_data == NULL) {
+        cli_printf("Failed to alloc read buffer (%s)" NEWLINE, strerror(errno));
+        return;
+    }
+
+    // Dump a section of data and store it in local fs
+    FILE* dump = fopen("/spiflash/dump.hex", "w+");
+    if (dump == NULL) {
+        cli_printf("Error opening /spiflash/dump.hex" NEWLINE);
+        free(rd_data);
+        return;
+    }
+
+    cli_printf("/spiflash/dump.hex opended" NEWLINE);
+
+    // double prev_percent = 0;
+    // double percent = 0;
+    for (uint32_t i = 0; i < blkcnt; i++) {
+        // Print percent counter
+        cli_printf("\r%.2f%% done", (double)i/blkcnt * 100.0);
+        
+        err = swd_host_memory_read_byte_block(&swd_host, blksz * i, rd_data, blksz, &rd_cnt);
+        if (err != SWD_OK) {
+            cli_printf("Error occured when reading %" PRIu32 "KB block %" PRIu32 " (%s)" NEWLINE, blksz, i, swd_err_as_str(err));
+            free(rd_data);
+            fclose(dump);
+            return;
+        }
+        if (rd_cnt != blksz) {
+            cli_printf("Read was ok, but not all bytes were read on block %" PRIu32 "(%" PRIu32 " read)" NEWLINE, i, rd_cnt);
+            free(rd_data);
+            fclose(dump);
+            return;
+        }
+        uint32_t wcnt = fwrite((void*)rd_data, sizeof(uint8_t), rd_cnt, dump);
+        if (wcnt != rd_cnt) {
+            cli_printf("Error writing block %" PRIu32 " to file" NEWLINE, i);
+            free(rd_data);
+            fclose(dump);
+            return;
+        }
+    }
+    cli_printf(NEWLINE);
+    
+    cli_printf("Data read and written to /spiflash/dump.hex" NEWLINE);
+    cli_printf("Hold count: %" PRIu64 NEWLINE, hold_count);
+    free(rd_data);
+    fclose(dump);
+}
+
+static void _basic_sram_inject(void) {
+    // Program is halted first to ensure that no faults can occur
+    // This is not really important, but done regardless
+
     uint32_t start_addr = 0x20000200;
-    cli_printf("%s" NEWLINE, swd_err_as_str(swd_host_memory_write_byte_block(&swd_host, start_addr, tiva_data, tiva_data_size)));
-    cli_printf("%s" NEWLINE, swd_err_as_str(swd_host_halt_target(&swd_host)));
-    cli_printf("%s" NEWLINE, swd_err_as_str(swd_host_register_write(&swd_host, REG_DEBUG_RETURN_ADDRESS, start_addr)));
-    cli_printf("%s" NEWLINE, swd_err_as_str(swd_host_continue_target(&swd_host)));
+    cli_printf("%s" NEWLINE, swd_err_as_str(
+        swd_host_halt_target(&swd_host)
+    ));
+
+    cli_printf("%s" NEWLINE, swd_err_as_str(
+        swd_host_memory_write_byte_block(&swd_host, start_addr, inject_data, inject_data_size, NULL)
+    ));
+
+
+    cli_printf("%s" NEWLINE, swd_err_as_str(
+        swd_host_register_write(&swd_host, REG_DEBUG_RETURN_ADDRESS, start_addr)
+    ));
+
+    cli_printf("%s" NEWLINE, swd_err_as_str(
+        swd_host_continue_target(&swd_host)
+    ));
 }
