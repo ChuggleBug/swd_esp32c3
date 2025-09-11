@@ -16,6 +16,12 @@
 #define SWCLK GPIO_NUM_6
 #define SWDIO GPIO_NUM_16
 
+// This value is mostly used "for fun"
+// Represents the number of times `swd_driver.hold` is called
+// This would represent the time required to complete a transaction
+// so it is important to keep the delay for a hold as low as possible
+uint64_t hold_count = 0;
+
 static swd_err_t driver_init();
 static swd_err_t driver_deinit();
 static uint8_t driver_SWDIO_read();
@@ -81,4 +87,5 @@ void driver_SWCLK_clear() {
 
 void driver_hold() {
     esp_rom_delay_us(1);
+    hold_count++;
 }
