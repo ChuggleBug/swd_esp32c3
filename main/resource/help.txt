@@ -1,0 +1,122 @@
+
+Availible Commands
+
+  help
+  host {start|stop}  
+  target {start|stop|reset [catch]}  
+  status
+  break {list|clear|add addr|delete addr}  
+  halt  
+  continue  
+  step
+  next
+  memory {read [cnt] [word|byte] baseaddr | write [cnt] [word|byte] baseaddr data...}
+  register {read regname | write regname data}
+  port {read portname | write portname data}
+
+
+Device Management
+
+  Manage the host device’s state.
+
+  host start   – start the host and its internal structures  
+  host stop    – stop the host and its internal structures  
+
+  target start          – start the target DAP  
+  target stop           – stop the target DAP  
+  target reset [catch]  – perform a system reset  
+                          if ‘catch’ is specified, processor halts on reset  
+
+  Note: target {start|stop} are rarely needed since host operations manage these automatically. 
+
+
+Program Flow Management 
+
+  Manage processor execution and breakpoints.  
+
+  break list            – list enabled breakpoints  
+  break clear           – clear all hardware breakpoints in target memory  
+  break add addr        – add hardware breakpoint at address ‘addr’  
+  break delete addr     – remove hardware breakpoint at address ‘addr’  
+
+  halt                  – halt the processor  
+  continue              – resume execution (unhalt the processor)  
+
+  step                  – execute a single instruction  
+  next                  – same as step, provided for convenience  
+
+
+Memory Management
+
+  Read or write memory or register on the target.
+
+  memory read baseaddr [cnt] [word|byte]
+      Read up to ‘cnt’ units (default=1).  
+      Units may be ‘word’ (default) or ‘byte’.  
+      Starts at ‘baseaddr’.  
+
+  memory write baseaddr [cnt] [word|byte] data...  
+      Write up to ‘cnt’ units (default=1).  
+      Units may be ‘word’ (default) or ‘byte’.  
+      Starts at ‘baseaddr’ with given data. 
+
+  register read regname
+      Read value present in `regname`.
+      Target must be halted for a read to be successful
+
+  register write regname data
+      Write `data` to `regname`.
+      Target must be halted for a write to be successful
+
+  Note: For memory writes at least `cnt` data arguments need to be provided
+  and data arguments after `cnt` will be dropped
+
+
+Other Commands
+
+  port read portname
+      Read value from `portname`.
+      Reads from a port which does not allow read
+      access will fail.
+
+  port write portname data
+      Write `data` to `portname`
+      Writes to a port which does not allow write access
+      will fail.
+
+  help                  - show this help page
+
+  Note: Unless nesesary for inspection, port operations aren't typically
+  used as higher level memory I/O automatically handle port management
+
+
+Additional notes
+
+  All required numeric parsing is done with `strtoul` with a base of 0.
+  This means that in order for a number to be represented as a hexadecimal value,
+  it must be prefixed with a "0x" otherwise it will be parsed incorectly. Overflow
+  detection might not be done for some commands as well.
+
+
+  Some commands have aliases to make it easier type. They are as listed:
+
+    status          "stat"
+    break           "b"
+    halt            "h"
+    continue        "c"
+    step            "s"
+    next            "n"
+    memory          "mem"
+    register        "reg"
+
+  Commands note listed here do not have an alias.
+
+
+  Because of the "hot plug" nature, as in, it simply connects to the targeted
+  processor by only starting the debug hardware, it is a good idea to restart
+  the debug hardware with `host` (or `target` if working at a low level).
+
+
+  In most cases commands do not print anything on success and only provide error
+  messages in the event where something goes wrong
+
