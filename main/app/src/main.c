@@ -22,6 +22,8 @@
 
 #define STORAGE_MAX_FILES 2
 
+#define ENABLE_INJECT_DEMO
+
 static const char *TAG = "app-main";
 
 TaskHandle_t cli_main_task;
@@ -31,16 +33,18 @@ TaskHandle_t cli_main_task;
 swd_dap_t swd_dap;
 swd_host_t swd_host;
 
+#ifdef ENABLE_INJECT_DEMO
 // Test inject data labels for subroutine
 // Defined in some other linked file
 extern uint8_t inject_data[];
 extern uint32_t inject_data_size;
 
-static void init_fatfs_store(void);
-static void subroutine(void);
-
 static void _basic_rom_dump(void);
 static void _basic_sram_inject(void);
+#endif // ENABLE_INJECT_DEMO
+
+static void init_fatfs_store(void);
+static void subroutine(void);
 
 // This value is mostly used "for fun"
 // Declared in swd_driver_impl_idf_gpio.c
@@ -99,10 +103,15 @@ static void init_fatfs_store(void) {
 }
 
 void subroutine() {
+#ifdef ENABLE_INJECT_DEMO
     // _basic_sram_inject();
     _basic_rom_dump();
+#else
+    cli_printf("No subroutine implemented");
+#endif // ENABLE_INJECT_DEMO
 }
 
+#ifdef ENABLE_INJECT_DEMO
 static void _basic_rom_dump(void) {
     hold_count = 0;
 
@@ -186,3 +195,4 @@ static void _basic_sram_inject(void) {
         swd_host_continue_target(&swd_host)
     ));
 }
+#endif // ENABLE_INJECT_DEMO
