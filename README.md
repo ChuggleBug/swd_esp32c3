@@ -16,7 +16,7 @@ git clone https://github.com/ChuggleBug/cli.git lib/cli
 mkdir main/app/src/impl
 ```
 ### Implementation Dependent files
-To provide flexibility implementation files need to by symbolically linked under `main/app/src/impl` when building. These allow control of the debug host-target and host-user communication interface. Premade implementation files are provided under `main/impl`. More information is provided under `IMPLEMENTATION.MD`
+To provide flexibility implementation files need to by symbolically linked under `main/app/src/impl` when building. These allow control of the debug host-target and host-user communication interface. Premade implementation files are provided under `main/impl`. More information about implementation can be found under each projects documentation
 
 The follow files need to be linked. Each files describes their usage:
 - One of `cli_impl*.c`
